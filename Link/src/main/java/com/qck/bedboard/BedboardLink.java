@@ -22,7 +22,7 @@ import net.minecraftforge.fml.common.eventhandler.EventPriority;
 import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
 import net.minecraftforge.fml.common.gameevent.TickEvent;
 
-@Mod(modid = "bedboardlink", name = "Bedboard Link", version = "1.7.0",
+@Mod(modid = "bedboardlink", name = "Bedboard Link", version = "2.0.0-alpha.1",
         acceptedMinecraftVersions = "[1.8.9]", acceptableRemoteVersions = "*", clientSideOnly = true)
 public final class BedboardLink {
     private final Round Game = new Round();

@@ -105,7 +105,7 @@ impl Stats {
         }
         let Display = P["displayname"]
             .as_str()
-            .filter(|S| crate::Protocol::Username(S))
+            .filter(|S| crate::Username(S))
             .ok_or(Malformed)?;
         let PublicId = P["uuid"].as_str().ok_or(Malformed)?.replace('-', "");
         if !PublicId.eq_ignore_ascii_case(Id) {

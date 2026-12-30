@@ -4,11 +4,19 @@ version = 4
 
 [[package]]
 name = "bedboard"
-version = "1.7.0"
+version = "2.0.0-alpha.1"
 dependencies = [
+ "bedboard-shared",
  "qck-native-app",
  "serde_json",
  "windows-sys",
+]
+
+[[package]]
+name = "bedboard-shared"
+version = "2.0.0-alpha.1"
+dependencies = [
+ "serde_json",
 ]
 
 [[package]]

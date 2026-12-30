@@ -11,7 +11,7 @@ import tomllib
 import zipfile
 
 Root = Path(__file__).resolve().parent
-Version = tomllib.loads((Root / "Cargo.toml").read_text(encoding="utf8"))["package"]["version"]
+Version = tomllib.loads((Root / "Cargo.toml").read_text(encoding="utf8"))["workspace"]["package"]["version"]
 Mod = f"BedboardLink-{Version}-forge-1.8.9.jar"
 
 
@@ -62,7 +62,7 @@ def Main():
     Parser = argparse.ArgumentParser(description=__doc__)
     Parser.add_argument("--development-api", action="store_true", help="Enable the developer-only stats client")
     Parser.add_argument("--test-launch", action="store_true", help="Check auto-launch in an isolated Windows service session")
-    Parser.add_argument("--cache", type=Path, default=Root / "Companion/.cache")
+    Parser.add_argument("--cache", type=Path, default=Root / "Link/.cache")
     Parser.add_argument("--out", type=Path, default=Root / "out")
     Args = Parser.parse_args()
     if sys.platform != "win32" or sys.maxsize < 2**32:
@@ -75,7 +75,7 @@ def Main():
     Cache = Args.cache.resolve()
     Target = Path(os.environ.get("CARGO_TARGET_DIR", Root / "target")).resolve() / Mode
     Out = Args.out.resolve() / Mode
-    Build = Target / "Companion"
+    Build = Target / "Link"
     Captures = Target / "Checks"
     Staging = Target / "Fixtures"
     for Folder in (Out, Build, Captures, Staging):
@@ -101,12 +101,12 @@ def Main():
     Run("cargo", "build", "--bin", "Bedboard", *Profile)
     App = Target / "release" / "Bedboard.exe"
     Jar = Staging / Mod
-    Run(sys.executable, "-B", Root / "Companion/Build.py", "--cache", Cache, "--build", Build,
+    Run(sys.executable, "-B", Root / "Link/Build.py", "--cache", Cache, "--build", Build,
         "--output", Staging, "--dashboard", App, *(["--test-launch"] if Args.test_launch else []))
     VerifyPair(App, Jar)
     Env["BEDBOARD_FRAME"] = str(Staging / "ExampleFrame.json")
     Env["BEDBOARD_PROBE_CP"] = os.pathsep.join(map(str, (Build / "TestProbe.jar", Jar, Cache / "gson.jar")))
-    Run("cargo", "test", "--workspace", "--all-targets", *Profile)
+    Run("cargo", "test", "-p", "bedboard", "-p", "bedboard-shared", "-p", "qck-native-app", "--all-targets", *Profile)
     Report = Captures / "Smoke.txt"
     Report.unlink(missing_ok=True)
     Run(App, "--smoke-test", "--capture-dir", Captures)

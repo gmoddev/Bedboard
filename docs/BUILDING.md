@@ -21,7 +21,7 @@ python -B Build.py
 
 The script builds the Rust application, compiles the Forge companion for Java 8, then runs the Rust, Java and Windows UI tests. It writes the matched pair, a Windows ZIP and a checksum file to `out\Local`.
 
-The first build downloads Rust crates and the Java dependencies used to compile against Forge 11.15.1.2318. Cargo uses the committed lockfile. The companion builder checks each downloaded JAR against [Dependencies.sha256](../Companion/Dependencies.sha256). Its Minecraft and Forge classes stay in the build cache.
+The first build downloads Rust crates and the Java dependencies used to compile against Forge 11.15.1.2318. Cargo uses the committed lockfile. The companion builder checks each downloaded JAR against [Dependencies.sha256](../Link/Dependencies.sha256). Its Minecraft and Forge classes stay in the build cache.
 
 The repository includes the NativeAppKit modules used by Bedboard. No separate toolkit checkout is required.
 

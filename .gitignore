@@ -3,9 +3,9 @@
 /out/
 /build/
 /artifacts/
-/Companion/.cache/
-/Companion/build/
-/Companion/artifacts/
+/Link/.cache/
+/Link/build/
+/Link/artifacts/
 __pycache__/
 *.pyc
 *.dll

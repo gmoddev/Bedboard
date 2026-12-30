@@ -27,11 +27,7 @@ pub struct Player {
     pub You: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct Identity {
-    pub Name: String,
-    pub Id: String,
-}
+pub use bedboard_shared::{Identity, PublicId, Username};
 
 impl Player {
     pub fn Identity(&self) -> Identity {
@@ -96,13 +92,6 @@ pub struct Frame {
     pub Players: Vec<Player>,
     pub Event: Option<Combat>,
     pub Info: MatchInfo,
-}
-
-pub fn Username(S: &str) -> bool {
-    (1..=16).contains(&S.len()) && S.bytes().all(|C| C.is_ascii_alphanumeric() || C == b'_')
-}
-pub fn PublicId(S: &str) -> bool {
-    S.len() == 32 && S.bytes().all(|C| C.is_ascii_hexdigit())
 }
 
 impl Frame {

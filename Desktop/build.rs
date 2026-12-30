@@ -46,7 +46,7 @@ fn main() {
     let Out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
     std::fs::write(Out.join("Bedboard.ico"), Icon()).unwrap();
     let Version = env!("CARGO_PKG_VERSION");
-    let WindowsVersion = Version.replace('.', ",") + ",0";
+    let WindowsVersion = Version.split('-').next().unwrap().replace('.', ",") + ",0";
     let Resource = format!(
         r#"101 ICON "Bedboard.ico"
 1 VERSIONINFO

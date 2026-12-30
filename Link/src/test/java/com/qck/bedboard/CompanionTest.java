@@ -70,7 +70,7 @@ public final class CompanionTest {
         Check(Mods.size() == 1, "One Forge mod");
         ModContainer Found = Mods.get(0);
         Check("bedboardlink".equals(Found.getModId()) && "Bedboard Link".equals(Found.getName()), "Discovery");
-        Check("1.7.0".equals(Found.getVersion()), "Version");
+        Check("2.0.0-alpha.1".equals(Found.getVersion()), "Version");
         Check(BedboardLink.class.getMethod("Locate", net.minecraftforge.fml.common.event.FMLPreInitializationEvent.class)
                 .isAnnotationPresent(Mod.EventHandler.class), "Forge supplies the mod location");
         Mod Meta = BedboardLink.class.getAnnotation(Mod.class);

@@ -43,7 +43,7 @@ mod Runtime;
 mod Saved;
 #[cfg(windows)]
 mod Service;
-mod Stats;
+use bedboard_shared::Stats;
 #[cfg(windows)]
 mod Vault;
 #[cfg(windows)]
