@@ -1,0 +1,10 @@
+[{
+  "modid": "bedboardlink",
+  "name": "Bedboard Link",
+  "description": "Opens the matching local Bedboard app on Hypixel and sends the visible Bed Wars roster and your combat notices.",
+  "version": "1.7.0",
+  "mcversion": "1.8.9",
+  "authorList": ["Qck"],
+  "clientSideOnly": true,
+  "dependencies": []
+}]

@@ -1,0 +1,26 @@
+Bedboard for Windows x64
+https://github.com/gmoddev/Bedboard
+
+1. Extract the ZIP and close Minecraft and Bedboard.
+2. Open %USERPROFILE%\.lunarclient\profiles\1.8\mods\forge-1.8.9
+   in File Explorer. Move any older Bedboard Link JAR and Bedboard.exe
+   out of that folder. Leave your other mods in place.
+3. Copy Bedboard.exe and the Bedboard Link JAR from this ZIP into the
+   folder together. Use the pair from the same release.
+4. Select Minecraft 1.8.9 with custom Forge mods enabled in Lunar Client.
+   Bedboard can open automatically when you join Hypixel.
+
+To try it offline, open Bedboard.exe and choose Preview match.
+The sample roster and lifetime stats are fictional.
+
+Bedboard runs locally. No API key is included and no stats service is
+currently hosted. The API key setting is for development builds only.
+The live roster and your in-game counters work without API access.
+
+This is an independent project. Check Hypixel's modification rules
+before use. Use English game messages and sidebar text for detection.
+https://support.hypixel.net/hc/en-us/articles/6472550754962-Hypixel-Allowed-Modifications
+
+To uninstall, close both programs and remove the two Bedboard files.
+Settings and saved games stay under %LOCALAPPDATA%\qck\Bedboard\Data.
+Keep that folder private.
