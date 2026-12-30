@@ -1,9 +1,8 @@
+#[cfg(any(test, not(feature = "hosted")))]
 use qck_native_app::Storage;
-use std::{
-    fs,
-    path::Path,
-    ptr::{null, null_mut},
-};
+#[cfg(any(test, not(feature = "hosted")))]
+use std::path::Path;
+use std::ptr::{null, null_mut};
 use windows_sys::Win32::{Foundation::LocalFree, Security::Cryptography::*};
 
 pub fn Wipe<T: Default>(Data: &mut [T]) {
@@ -44,7 +43,9 @@ impl Key {
         Result.extend("\r\n\0".encode_utf16());
         Result
     }
-
+}
+#[cfg(any(test, not(feature = "hosted")))]
+impl Key {
     pub fn Save(&self, Dir: &Path) -> Result<(), ()> {
         let Data = Protect(&self.0, true)?;
         Storage::AtomicWrite(&Dir.join("Key.dpapi"), &Data).map_err(|_| ())
@@ -58,7 +59,7 @@ impl Key {
     }
 
     pub fn Remove(Dir: &Path) -> Result<(), ()> {
-        match fs::remove_file(Dir.join("Key.dpapi")) {
+        match std::fs::remove_file(Dir.join("Key.dpapi")) {
             Ok(()) => Ok(()),
             Err(E) if E.kind() == std::io::ErrorKind::NotFound => Ok(()),
             _ => Err(()),
@@ -114,6 +115,7 @@ pub fn Protect(Data: &[u8], Seal: bool) -> Result<Vec<u8>, ()> {
 #[cfg(test)]
 mod Tests {
     use super::*;
+    use std::fs;
     #[test]
     fn RejectLineBreaksAndEmptyValues() {
         for S in [

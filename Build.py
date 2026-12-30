@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -60,7 +61,10 @@ def Package(App, Jar, Out):
 
 def Main():
     Parser = argparse.ArgumentParser(description=__doc__)
-    Parser.add_argument("--development-api", action="store_true", help="Enable the developer-only stats client")
+    Client = Parser.add_mutually_exclusive_group()
+    Client.add_argument("--service-host", help="Build a pair pinned to one HTTPS service hostname")
+    Client.add_argument("--development-api", action="store_true", help="Enable the developer-only stats client")
+    Parser.add_argument("--test-service", action="store_true", help="Exercise both clients with disposable databases")
     Parser.add_argument("--test-launch", action="store_true", help="Check auto-launch in an isolated Windows service session")
     Parser.add_argument("--cache", type=Path, default=Root / "Link/.cache")
     Parser.add_argument("--out", type=Path, default=Root / "out")
@@ -71,7 +75,14 @@ def Main():
         if not shutil.which(Program):
             Parser.error(f"Missing build tool: {Program}")
 
-    Mode = "Development" if Args.development_api else "Local"
+    if Args.test_service and Args.service_host != "stats.example.invalid":
+        Parser.error("--test-service requires --service-host stats.example.invalid")
+    if Args.service_host is not None:
+        Labels = Args.service_host.split(".")
+        if (len(Args.service_host) > 253 or len(Labels) < 2 or not re.fullmatch(r"[a-z]{2,63}", Labels[-1])
+                or not all(re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", Label) for Label in Labels)):
+            Parser.error("Use a lowercase DNS name without a scheme, path or port.")
+    Mode = "Hosted" if Args.service_host else "Development" if Args.development_api else "Local"
     Cache = Args.cache.resolve()
     Target = Path(os.environ.get("CARGO_TARGET_DIR", Root / "target")).resolve() / Mode
     Out = Args.out.resolve() / Mode
@@ -80,7 +91,9 @@ def Main():
     Staging = Target / "Fixtures"
     for Folder in (Out, Build, Captures, Staging):
         Folder.mkdir(parents=True, exist_ok=True)
-    Env = os.environ.copy()
+    Env = {K: V for K, V in os.environ.items() if not K.upper().startswith("BEDBOARD_")}
+    if Args.service_host:
+        Env["BEDBOARD_SERVICE_HOST"] = Args.service_host
     Env["CARGO_TARGET_DIR"] = str(Target)
     CargoHome = Path(Env.get("CARGO_HOME", Path.home() / ".cargo")).resolve()
     Flags = ["-Ctarget-feature=+crt-static", "-Clink-arg=/Brepro", "-Clink-arg=/PDBALTPATH:%_PDB%"]
@@ -88,11 +101,13 @@ def Main():
         Flags.append(f"--remap-path-prefix={Folder}={Alias}")
     Env["CARGO_ENCODED_RUSTFLAGS"] = "\x1f".join(Flags)
     Profile = ["--release", "--locked"]
+    if Args.service_host:
+        Profile.extend(["--features", "hosted"])
     if Args.development_api:
         Profile.extend(["--features", "development-api"])
 
-    def Run(*Command):
-        Result = subprocess.run([str(Arg) for Arg in Command], cwd=Root, env=Env,
+    def Run(*Command, Environment=Env):
+        Result = subprocess.run([str(Arg) for Arg in Command], cwd=Root, env=Environment,
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                 creationflags=subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS)
         print(Result.stdout.decode("utf8", errors="replace").rstrip(), flush=True)
@@ -107,6 +122,19 @@ def Main():
     Env["BEDBOARD_FRAME"] = str(Staging / "ExampleFrame.json")
     Env["BEDBOARD_PROBE_CP"] = os.pathsep.join(map(str, (Build / "TestProbe.jar", Jar, Cache / "gson.jar")))
     Run("cargo", "test", "-p", "bedboard", "-p", "bedboard-shared", "-p", "qck-native-app", "--all-targets", *Profile)
+    if Args.test_service:
+        Result = subprocess.run(["cargo", "test", "-p", "bedboard", "--bin", "Bedboard", "--no-run",
+                                 "--message-format=json", *Profile], env=Env, cwd=Root, check=True,
+                                stdout=subprocess.PIPE, creationflags=subprocess.CREATE_NO_WINDOW)
+        Tests = [Item["executable"] for Line in Result.stdout.splitlines() if (Item := json.loads(Line)).get("executable")
+                 and Item["target"]["name"] == "Bedboard" and Item["profile"]["test"]]
+        if len(Tests) != 1:
+            raise RuntimeError("Expected one dashboard test executable")
+        ServiceEnv = dict(Env, CARGO_TARGET_DIR=str(Target.parent))
+        ServiceEnv.pop("CARGO_ENCODED_RUSTFLAGS", None)
+        Run(sys.executable, "-B", Root / "Infrastructure/Test.py", "--clients", Tests[0],
+            Env["BEDBOARD_PROBE_CP"], Environment=ServiceEnv)
+        print("[Bedboard:Test] Verified Link and desktop pairing, renewal, lookup, backups and logout through the gateway.")
     Report = Captures / "Smoke.txt"
     Report.unlink(missing_ok=True)
     Run(App, "--smoke-test", "--capture-dir", Captures)
@@ -117,7 +145,7 @@ def Main():
     for File in (App, Jar):
         shutil.copyfile(File, Out / File.name)
     VerifyPair(Out / App.name, Out / Jar.name)
-    if not Args.development_api:
+    if Mode == "Local":
         Package(Out / App.name, Out / Jar.name, Out)
 
 

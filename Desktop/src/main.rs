@@ -1,6 +1,13 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 #![allow(non_snake_case)]
-// The downloadable build runs without account credentials or a stats service.
+#[cfg(all(feature = "development-api", feature = "hosted"))]
+compile_error!("Select one statistics provider per build.");
+pub const HOSTED: bool = cfg!(feature = "hosted");
+pub const STATS: bool = DEVELOPMENT_API || HOSTED;
+pub const SERVICE_HOST: &str = match option_env!("BEDBOARD_SERVICE_HOST") {
+    Some(Host) if HOSTED => Host,
+    _ => "",
+};
 pub const DEVELOPMENT_API: bool = cfg!(feature = "development-api");
 const APP_ID: &str = "Bedboard";
 const APP_NAME: &str = "Bedboard";

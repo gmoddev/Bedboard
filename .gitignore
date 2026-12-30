@@ -36,3 +36,9 @@ Running.lock
 .vscode/
 Thumbs.db
 .DS_Store
+/Infrastructure/.runtime/
+/Infrastructure/secrets/
+*.secret
+*.credential
+*.env
+*.crt

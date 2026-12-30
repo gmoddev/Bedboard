@@ -1,0 +1,102 @@
+services:
+  proxy:
+    image: caddy:2-alpine
+    environment:
+      BEDBOARD_HOST: ${BEDBOARD_HOST:?Choose a public DNS hostname}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - tls:/data
+      - proxy_config:/config
+    ports:
+      - "${BEDBOARD_HTTP_PORT:-80}:80"
+      - "${BEDBOARD_HTTPS_PORT:-443}:443"
+    networks:
+      edge:
+        ipv4_address: 172.29.158.2
+    depends_on:
+      - gateway
+    restart: unless-stopped
+
+  gateway:
+    image: ${BEDBOARD_IMAGE:-bedboard-gateway:local}
+    build:
+      context: ..
+      dockerfile: Infrastructure/Dockerfile
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      BEDBOARD_HOST: ${BEDBOARD_HOST:?Choose a public DNS hostname}
+      BEDBOARD_BIND: "0.0.0.0:8181"
+      BEDBOARD_PROXY_IP: 172.29.158.2
+      BEDBOARD_LIBRARY: "${BEDBOARD_LIBRARY:-0}"
+      BEDBOARD_POSTGRES_FILE: /run/secrets/pg_url
+      BEDBOARD_REDIS_FILE: /run/secrets/redis_url
+    secrets: [pg_url, redis_url]
+    networks:
+      edge:
+        ipv4_address: 172.29.158.3
+      storage: {}
+    depends_on:
+      db:
+        condition: service_healthy
+      cache:
+        condition: service_healthy
+    restart: unless-stopped
+
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: bedboard
+      POSTGRES_PASSWORD_FILE: /run/secrets/pg_admin
+    secrets: [pg_admin, pg_app]
+    volumes:
+      - database:/var/lib/postgresql/data
+      - ./Init.sh:/docker-entrypoint-initdb.d/10-bedboard.sh:ro
+    networks: [storage]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "bedboard"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  cache:
+    image: redis:7.4-alpine
+    command: ["redis-server", "/run/secrets/redis_config"]
+    secrets: [redis_config]
+    volumes:
+      - cache:/data
+    networks: [storage]
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep -q NOAUTH"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+networks:
+  edge:
+    ipam:
+      config:
+        - subnet: 172.29.158.0/28
+  storage:
+    internal: true
+
+volumes:
+  database:
+  cache:
+  tls:
+  proxy_config:
+
+secrets:
+  pg_admin:
+    file: ${BEDBOARD_RUNTIME:-./.runtime}/PostgresAdmin
+  pg_app:
+    file: ${BEDBOARD_RUNTIME:-./.runtime}/PostgresApp
+  pg_url:
+    file: ${BEDBOARD_RUNTIME:-./.runtime}/PostgresUrl
+  redis_config:
+    file: ${BEDBOARD_RUNTIME:-./.runtime}/RedisConfig
+  redis_url:
+    file: ${BEDBOARD_RUNTIME:-./.runtime}/RedisUrl

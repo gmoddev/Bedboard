@@ -77,7 +77,7 @@ impl Font {
                 0,
                 0,
                 0,
-                Weight as i32,
+                Weight,
                 0,
                 0,
                 0,

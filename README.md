@@ -1,10 +1,10 @@
-# Bedboard
+# Bedboard 2.0 alpha
 
 Bedboard is a Windows companion for Hypixel Bed Wars on Minecraft 1.8.9. It shows the match roster in a separate window, with player heads, team colors and final eliminations. Bedboard Link, a client-side Forge mod, sends the visible match information to the dashboard on the same PC.
 
-**API availability**
+**Current availability**
 
-Bedboard currently includes no API key and has no hosted stats service. The API key setting is for development builds only. The public build works locally. Lifetime stats and comparisons in **Preview match** use fictional data.
+This branch includes the source for an optional stats service. No public service is running and no Hypixel API key is supplied. The default Windows package works locally. **Preview match** uses fictional lifetime stats. Only a separate developer build has a key field.
 
 ![Bedboard showing a sample Bed Wars roster](docs/images/match.png)
 
@@ -41,9 +41,37 @@ Settings also control grid density, tab behavior, combat notifications and clipb
 | Ctrl+Tab | Switch tabs |
 | Ctrl+W / Ctrl+Shift+W | Close one tab / all player tabs |
 
+## Paired builds
+
+A paired build connects to one HTTPS service chosen by its operator. The Account page displays the hostname. Install a pair only from an operator you trust.
+
+1. In Minecraft, open **Options → Controls → Bedboard** and assign a key to **Confirm Bedboard pairing**.
+2. Join Hypixel and choose **Settings → Account → Pair with Link** in the dashboard.
+3. Return to the game and press the assigned key once within two minutes.
+4. Open a player profile, **Me** or a teammate’s stats to request a lookup. Use **Sign out** to disconnect both clients.
+
+![Pairing prompt in a sample hosted build](docs/images/pairing.png)
+
+The gateway verifies the Minecraft account and gives each client separate permissions. The desktop can request one public player profile at a time. Link keeps the live roster and combat events on this PC. A new verified sign-in replaces the previous pair. Sessions last at most 24 hours.
+
+If the operator enables **Account backup**, you can manually save, merge or delete a copy. Backups include the public names and UUIDs you saved on this PC and your local game summaries. They exclude heads, the remembered Me profile and player rosters. Upload replaces the existing copy for 30 days. Merge fills free slots and respects the game cache limit. Nothing is uploaded automatically.
+
+## Repository
+
+| Directory | Contents |
+| --- | --- |
+| [Desktop](Desktop) | Native Windows dashboard and the NativeAppKit modules it uses |
+| [Link](Link) | Client-side Forge 1.8.9 mod, build tooling and tests |
+| [Backend](Backend) | Rust HTTP service, PostgreSQL migrations and Redis support |
+| [Shared](Shared) | Bed Wars parser, identity checks and wire types |
+| [Protocol](Protocol) | Pairing sequence, local transport and HTTPS routes |
+| [Infrastructure](Infrastructure) | Docker image, Compose services and deployment checks |
+
+Use the [build guide](docs/BUILDING.md) for the three client configurations. See the [operator guide](Infrastructure/README.md) to run a private gateway.
+
 ## Local data
 
-Bedboard Link connects to the dashboard over the Windows loopback interface. Settings and optional saved data stay under `%LOCALAPPDATA%\qck\Bedboard\Data`. Match summaries contain your counters and aggregate team counts. Player bookmarks are stored separately. Keep this folder private when reporting a problem.
+Bedboard Link connects to the dashboard over the Windows loopback interface. Settings and local saved data are stored under `%LOCALAPPDATA%\qck\Bedboard\Data`. Match summaries contain your counters and aggregate team counts. Player bookmarks are stored separately. Keep this folder private when reporting a problem.
 
 See [third-party notices](THIRD_PARTY_NOTICES.txt) for dependency licenses.
 

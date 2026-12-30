@@ -1,28 +1,30 @@
 pub struct Response {
     pub Status: u32,
+    #[cfg(any(test, not(feature = "hosted")))]
     pub Remaining: Option<u32>,
+    #[cfg(any(test, not(feature = "hosted")))]
     pub Reset: Option<u32>,
     pub Retry: Option<u32>,
     pub Body: Vec<u8>,
 }
 
-#[cfg(not(feature = "development-api"))]
+#[cfg(all(not(feature = "development-api"), any(test, not(feature = "hosted"))))]
 pub fn Lookup(_: &str, _: &crate::Vault::Key, _: &qck_native_app::Work::JobToken) -> Result<Response, ()> {
     Err(())
 }
 
 #[cfg(feature = "development-api")]
-pub use Developer::Lookup;
+pub use Tls::Lookup;
 
-#[cfg(feature = "development-api")]
-mod Developer {
+#[cfg(feature = "hosted")]
+pub use Tls::Send;
+
+#[cfg(any(feature = "development-api", feature = "hosted"))]
+mod Tls {
     use super::Response;
-    // The only outbound request. Never follow redirects with the private header,
-    // send the key to the mod, or include a URL, header or response in diagnostics.
-    use crate::{
-        Protocol::PublicId,
-        Vault::{Key, Wipe},
-    };
+    use crate::Vault::Wipe;
+    #[cfg(feature = "development-api")]
+    use crate::{Protocol::PublicId, Vault::Key};
     use qck_native_app::{Windows::Wide, Work::JobToken};
     use std::{
         ptr::{null, null_mut},
@@ -70,15 +72,59 @@ mod Developer {
         }
     }
 
+    #[cfg(feature = "development-api")]
     pub fn Lookup(Id: &str, Secret: &Key, Cancel: &JobToken) -> Result<Response, ()> {
         if !PublicId(Id) || !Cancel.Current() {
             return Err(());
         }
+        Send(
+            "api.hypixel.net",
+            "GET",
+            &format!("/v2/player?uuid={Id}"),
+            Secret.Header(),
+            &[],
+            4 * 1024 * 1024,
+            Cancel,
+        )
+    }
+
+    struct PrivateHeaders(Vec<u16>);
+    impl Drop for PrivateHeaders {
+        fn drop(&mut self) {
+            Wipe(&mut self.0);
+        }
+    }
+
+    // Both modes have one fixed origin. Never follow a redirect or log headers.
+    pub fn Send(
+        Host: &str,
+        Method: &str,
+        Path: &str,
+        Headers: Vec<u16>,
+        Body: &[u8],
+        Limit: usize,
+        Cancel: &JobToken,
+    ) -> Result<Response, ()> {
+        let Headers = PrivateHeaders(Headers);
+        if !Cancel.Current() || Headers.0.last() != Some(&0) {
+            return Err(());
+        }
+        let (Port, Security, Proxy) = (443, WINHTTP_FLAG_SECURE, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY);
+        #[cfg(all(test, feature = "hosted"))]
+        let (Host, Port, Security, Proxy) = match std::env::var("BEDBOARD_TEST_PORT") {
+            Ok(V) if Host == "stats.example.invalid" => (
+                "127.0.0.1",
+                V.parse::<u16>().map_err(|_| ())?,
+                0,
+                WINHTTP_ACCESS_TYPE_NO_PROXY,
+            ),
+            _ => (Host, Port, Security, Proxy),
+        };
         let Deadline = Instant::now() + Duration::from_secs(12);
         unsafe {
             let Session = Http::New(WinHttpOpen(
                 Wide(concat!("Bedboard/", env!("CARGO_PKG_VERSION"), " (Windows)")).as_ptr(),
-                WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+                Proxy,
                 null(),
                 null(),
                 0,
@@ -86,16 +132,16 @@ mod Developer {
             if WinHttpSetTimeouts(Session.0, 2200, 3000, 3000, 4500) == 0 {
                 return Err(());
             }
-            let Peer = Http::New(WinHttpConnect(Session.0, Wide("api.hypixel.net").as_ptr(), 443, 0))?;
-            let Path = Wide(&format!("/v2/player?uuid={Id}"));
+            let Peer = Http::New(WinHttpConnect(Session.0, Wide(Host).as_ptr(), Port, 0))?;
+            let Path = Wide(Path);
             let Request = Http::New(WinHttpOpenRequest(
                 Peer.0,
-                Wide("GET").as_ptr(),
+                Wide(Method).as_ptr(),
                 Path.as_ptr(),
                 null(),
                 null(),
                 null(),
-                WINHTTP_FLAG_SECURE | WINHTTP_FLAG_REFRESH,
+                Security | WINHTTP_FLAG_REFRESH,
             ))?;
             let Disabled = WINHTTP_DISABLE_REDIRECTS | WINHTTP_DISABLE_COOKIES | WINHTTP_DISABLE_AUTHENTICATION;
             if WinHttpSetOption(
@@ -109,9 +155,18 @@ mod Developer {
             {
                 return Err(());
             }
-            let mut Headers = Secret.Header();
-            let Sent = WinHttpSendRequest(Request.0, Headers.as_ptr(), (Headers.len() - 1) as u32, null(), 0, 0, 0);
-            Wipe(&mut Headers);
+            let Size = Body.len() as u32;
+            let Source = if Body.is_empty() { null() } else { Body.as_ptr().cast() };
+            let Sent = WinHttpSendRequest(
+                Request.0,
+                Headers.0.as_ptr(),
+                (Headers.0.len() - 1) as u32,
+                Source,
+                Size,
+                Size,
+                0,
+            );
+            drop(Headers);
             if Sent == 0 || WinHttpReceiveResponse(Request.0, null_mut()) == 0 || !Cancel.Current() {
                 return Err(());
             }
@@ -130,7 +185,9 @@ mod Developer {
             }
             let mut Reply = Response {
                 Status,
+                #[cfg(any(test, not(feature = "hosted")))]
                 Remaining: Request.Seconds("RateLimit-Remaining"),
+                #[cfg(any(test, not(feature = "hosted")))]
                 Reset: Request.Seconds("RateLimit-Reset"),
                 Retry: Request.Seconds("Retry-After"),
                 Body: Vec::new(),
@@ -150,7 +207,7 @@ mod Developer {
                 if Count == 0 {
                     return Ok(Reply);
                 }
-                if Reply.Body.len() + Count as usize > 4 * 1024 * 1024 {
+                if Reply.Body.len() + Count as usize > Limit {
                     return Err(());
                 }
                 Reply.Body.extend_from_slice(&Buffer[..Count as usize]);

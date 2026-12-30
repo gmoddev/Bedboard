@@ -96,7 +96,7 @@ impl Page<'_> {
         }
         let Summary = format!("{Active} active   ·   {Out} out   ·   {Left} left");
         self.Text(R(M, 96, W - 2 * M, 26), &Summary, Small, P.Muted, Start);
-        let Hint = if !DEVELOPMENT_API && !B.Demo() {
+        let Hint = if !STATS && !B.Demo() {
             "Select a name to open a profile."
         } else if W >= 658 {
             "Select a name for stats or a value to copy it."
@@ -174,7 +174,13 @@ impl Page<'_> {
         let Label = match T {
             Some(T) if Ready => MODES[T.Mode],
             Some(T) => match T.Data {
-                Profile::Missing | Profile::Rejected => "Key needed",
+                Profile::Missing | Profile::Rejected => {
+                    if HOSTED {
+                        "Pair Link"
+                    } else {
+                        "Key needed"
+                    }
+                }
                 Profile::NoStats => "No stats",
                 Profile::Unavailable => "Unavailable",
                 Profile::Offline => "Offline",
@@ -257,10 +263,17 @@ impl Page<'_> {
         let Data = T.map(|T| &T.Data);
         let Cmd = Action::TeamStats(Who.clone());
         let (Text, Cmd, Enabled) = match Data {
-            _ if !DEVELOPMENT_API && !self.B.Demo() => ("Profile", Action::Select(Who.clone()), true),
+            _ if !STATS && !self.B.Demo() => ("Profile", Action::Select(Who.clone()), true),
+            _ if HOSTED && !self.B.Demo() && self.B.Health.Account != crate::Service::Account::Connected => {
+                ("Account", Action::Settings(Menu::Api), true)
+            }
             _ if Ready => ("Full stats", Action::Select(Who.clone()), true),
             Some(Profile::Loading) => ("Loading…", Cmd, false),
-            Some(Profile::Missing | Profile::Rejected) => ("API key", Action::Settings(Menu::Api), true),
+            Some(Profile::Missing | Profile::Rejected) => (
+                if HOSTED { "Account" } else { "API key" },
+                Action::Settings(Menu::Api),
+                true,
+            ),
             Some(Profile::Limited(Until)) if *Until > Now() => ("Cooldown", Action::Settings(Menu::Api), true),
             Some(P) if P.CanRetry() => ("Retry", Action::Retry(Who.clone()), true),
             _ if Row.Id.is_empty() && !self.B.Demo() => ("Check ID", Cmd, true),
@@ -271,7 +284,7 @@ impl Page<'_> {
             Text,
             if Compact {
                 None
-            } else if !DEVELOPMENT_API && !self.B.Demo() {
+            } else if !STATS && !self.B.Demo() {
                 Some(Icon::Person)
             } else {
                 Some(Icon::Chart)

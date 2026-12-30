@@ -14,7 +14,7 @@ impl Tab {
     // Only an explicit profile action may send a lookup. Incoming game frames
     // update the name, head and local counters without touching the API.
     pub(super) fn Load(&mut self, Manual: bool, Out: &mut Vec<Effect>) {
-        if !cfg!(any(test, feature = "development-api"))
+        if !cfg!(any(test, feature = "development-api", feature = "hosted"))
             || self.Demo
             || self.Data.CanRetry()
             || matches!(self.Data, Profile::Loading)
@@ -51,7 +51,7 @@ impl Board {
     }
 
     pub(super) fn Retry(&mut self, Id: Identity, Out: &mut Vec<Effect>) {
-        if !cfg!(any(test, feature = "development-api")) || self.Menu.is_some() || self.Demo() {
+        if !cfg!(any(test, feature = "development-api", feature = "hosted")) || self.Menu.is_some() || self.Demo() {
             return;
         }
         let Team = self.TeamTarget(&Id);

@@ -13,10 +13,11 @@ use crate::{
         Flags::{Band, Review},
         Number as Group, LABELS, MODES,
     },
-    DEVELOPMENT_API,
+    DEVELOPMENT_API, HOSTED, STATS,
 };
 use qck_native_app::{ButtonRole, Dpi, Metrics, Theme::Color};
 use std::ops::Deref;
+mod Account;
 mod Library;
 mod Personal;
 mod Team;
@@ -514,7 +515,7 @@ impl Page<'_> {
         let Possible = ((MaxWidth + Gap) / (Min + Gap)).clamp(1, 10);
         let Total = Visible.len() as i32;
         let Desired = if B.Settings.Columns == 0 {
-            if Possible >= 4 && Possible < 8 && Total >= 8 && Total <= 16 && !Compact {
+            if (4..8).contains(&Possible) && (8..=16).contains(&Total) && !Compact {
                 4
             } else if Possible >= 8 && Total == 16 {
                 8
@@ -697,7 +698,7 @@ impl Page<'_> {
         if Needs {
             self.Button(
                 R(A + 166, Y + 202, 150, 36),
-                "Developer API",
+                if HOSTED { "Pair Minecraft" } else { "Developer API" },
                 Some(Icon::Key),
                 Action::Settings(Menu::Api),
                 ButtonRole::Neutral,
@@ -944,7 +945,7 @@ impl Page<'_> {
             ButtonRole::Neutral,
             true,
         );
-        let Local = !DEVELOPMENT_API && !T.Demo;
+        let Local = !STATS && !T.Demo;
         let Slot = R(ButtonsX + NameWidth + 8, ButtonsY, StatsWidth, 36);
         if Local {
             let Team = self.B.Pin == crate::Board::Pinned::Team;
@@ -1391,6 +1392,18 @@ impl Page<'_> {
         let W = self.Width;
         let Retry = Action::Retry(T.Row.Identity());
         let (Headline, Detail, Button, Go) = match &T.Data {
+            _ if HOSTED && self.B.Health.Account == crate::Service::Account::Paused => (
+                "Stats service paused",
+                "Your match board still works locally.",
+                "Account",
+                Action::Settings(Menu::Api),
+            ),
+            _ if HOSTED && Key => (
+                "Connect Minecraft",
+                "Pair Bedboard Link to request lifetime stats.",
+                "Account",
+                Action::Settings(Menu::Api),
+            ),
             Profile::Loading => (
                 "Loading statistics",
                 "You can keep browsing the match.",
@@ -1535,7 +1548,9 @@ impl Page<'_> {
         } else if B.Menu != Some(Menu::Api)
             && (B.Menu.is_some() || B.Match.State == Phase::Playing || B.Active.is_some() || !B.NeedsKey())
         {
-            let Label = if !DEVELOPMENT_API {
+            let Label = if HOSTED {
+                B.Health.Account.Label()
+            } else if !DEVELOPMENT_API {
                 "Local mode"
             } else if B.Health.Until > Now() {
                 "API cooling down"
@@ -1602,7 +1617,17 @@ impl Page<'_> {
             (Menu::Events, if Wide { "Match & tabs" } else { "Match" }, Icon::Swords),
             (Menu::Clipboard, "Clipboard", Icon::Copy),
             (Menu::Flags, if Wide { "Stats flags" } else { "Flags" }, Icon::Flag),
-            (Menu::Api, if DEVELOPMENT_API { "Dev API" } else { "API" }, Icon::Key),
+            (
+                Menu::Api,
+                if HOSTED {
+                    "Account"
+                } else if DEVELOPMENT_API {
+                    "Dev API"
+                } else {
+                    "API"
+                },
+                if HOSTED { Icon::Person } else { Icon::Key },
+            ),
         ];
         let Side = if Wide { 169 } else { 0 };
         self.Box(R(0, 0, W, 56), P.Surface);
@@ -1683,7 +1708,9 @@ impl Page<'_> {
             Menu::Clipboard => "Copy to clipboard",
             Menu::Flags => "Unusual stats",
             Menu::Api => {
-                if DEVELOPMENT_API {
+                if HOSTED {
+                    "Minecraft account"
+                } else if DEVELOPMENT_API {
                     "Developer API"
                 } else {
                     "API access"
@@ -1696,14 +1723,18 @@ impl Page<'_> {
             Menu::Events => "New tabs stay in the background. Show tab selects it in Bedboard.",
             Menu::Clipboard => "Automatic copying replaces your clipboard. It never types in chat.",
             Menu::Flags => {
-                if DEVELOPMENT_API {
+                if STATS {
                     "Compare the selected mode for an open profile."
                 } else {
                     "Try these settings on the sample profiles in Preview match."
                 }
             }
             Menu::Api => {
-                if DEVELOPMENT_API {
+                if HOSTED && self.B.Health.Account == crate::Service::Account::Waiting {
+                    "Press your Bedboard pairing key in Minecraft."
+                } else if HOSTED {
+                    "Optional sign-in for Bed Wars statistics."
+                } else if DEVELOPMENT_API {
                     "Development only. Use a key solely for a project you develop."
                 } else {
                     "Bedboard runs locally. There is no hosted stats service."
@@ -1831,7 +1862,11 @@ impl Page<'_> {
             12
         };
         let Content = if Section == Menu::Api {
-            if DEVELOPMENT_API {
+            if HOSTED && self.BackupVisible() {
+                678
+            } else if HOSTED {
+                458
+            } else if DEVELOPMENT_API {
                 474
             } else {
                 212
@@ -2038,6 +2073,9 @@ impl Page<'_> {
     }
 
     fn Api(&mut self, X: i32, Y: i32, W: i32) {
+        if HOSTED {
+            return self.AccountPanel(X, Y, W);
+        }
         let B = self.B;
         let P = self.S.P;
         let Health = B.Health;

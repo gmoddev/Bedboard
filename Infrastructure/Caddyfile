@@ -1,0 +1,38 @@
+{
+    admin off
+    log default {
+        exclude http.log.access http.log.error
+    }
+    servers {
+        timeouts {
+            read_header 5s
+            read_body 5s
+            write 20s
+            idle 30s
+        }
+        max_header_size 16KB
+    }
+}
+
+https://{$BEDBOARD_HOST} {
+    # Keep URLs, headers and request bodies out of access logs.
+    header {
+        Strict-Transport-Security "max-age=31536000"
+        Cache-Control "private, no-store"
+        -Server
+    }
+    request_body {
+        max_size 64KiB
+    }
+    handle /v1/* {
+        reverse_proxy gateway:8181 {
+            header_up X-Real-IP {remote_host}
+            header_up -Cookie
+            transport http {
+                dial_timeout 2s
+                response_header_timeout 15s
+            }
+        }
+    }
+    respond 404
+}

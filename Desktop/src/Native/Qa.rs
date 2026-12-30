@@ -167,7 +167,10 @@ fn RetryCase() -> Board {
     let Who = Match.Players[3].Identity();
     B.Input(Match);
     let Effects = B.Act(Action::Open(Who.clone()));
-    if crate::DEVELOPMENT_API {
+    if crate::STATS {
+        if crate::HOSTED {
+            B.Health.Account = crate::Service::Account::Connected;
+        }
         B.Health.State = crate::Service::KeyState::Accepted;
         B.Report(ResponseUi::Profile(Who, Profile::Unavailable));
     } else {
@@ -511,7 +514,7 @@ fn WindowsCheck(C: &Context, Dir: Option<&Path>) -> Result<(), String> {
     let Previous = C.State.replace(RetryCase());
     let Who = C.State.borrow().Active.clone().unwrap();
     C.Rebuild()?;
-    if !crate::DEVELOPMENT_API {
+    if !crate::STATS {
         PrintClient(C, Dir, "NativeLocalProfile")?;
         Click(C, Action::Team)?;
         Click(C, Action::Select(Who.clone()))?;
@@ -639,6 +642,10 @@ fn Matrix(Dir: Option<&Path>) -> Result<usize, String> {
                         && matches!(
                             Name,
                             "Api"
+                                | "Pairing"
+                                | "Connected"
+                                | "FailedPairing"
+                                | "Paused"
                                 | "Me"
                                 | "Team"
                                 | "TeamEnd"
@@ -688,7 +695,7 @@ fn Matrix(Dir: Option<&Path>) -> Result<usize, String> {
                     Ok(View)
                 };
                 let mut Failed = RetryCase();
-                if !crate::DEVELOPMENT_API {
+                if !crate::STATS {
                     for (Cmd, Name) in [
                         (None, "LocalProfile"),
                         (Some(Action::Team), "LocalTeam"),
@@ -950,6 +957,63 @@ fn Matrix(Dir: Option<&Path>) -> Result<usize, String> {
                     B.Scroll = Menu.Max;
                     Render(&B, &format!("{Name}End"))?;
                     Count += 1;
+                }
+                if crate::HOSTED {
+                    use crate::Service::Account;
+                    B.Scroll = 0;
+                    for (State, Name) in [
+                        (Account::Waiting, "Pairing"),
+                        (Account::Connected, "Connected"),
+                        (Account::Paused, "Paused"),
+                        (Account::Expired, "Expired"),
+                        (Account::Failed, "FailedPairing"),
+                        (Account::Unconfirmed, "SignedOut"),
+                    ] {
+                        B.Health.Account = State;
+                        B.Health.Expires =
+                            crate::Service::Now() + if State == Account::Waiting { 93 } else { 81600 };
+                        let Screen = Render(&B, Name)?;
+                        let Expected = if State == Account::Waiting || State.SignedIn() {
+                            Action::SignOut
+                        } else {
+                            Action::Pair
+                        };
+                        Check(
+                            Screen.Targets.iter().any(|T| T.Action == Expected),
+                            "Missing pairing control.",
+                        )?;
+                        Count += 1;
+                    }
+                }
+                #[cfg(feature = "hosted")]
+                {
+                    use crate::Service::{Account, Transfer};
+                    let mut Data = Board::New(Config::default());
+                    Data.Health.Library = true;
+                    Data.Health.Account = Account::Connected;
+                    Data.Health.Owner = Some([b'1'; 32]);
+                    Data.Act(Action::Settings(Menu::Api));
+                    Data.Scroll = Render(&Data, "AccountCopy")?.Max;
+                    let View = Render(&Data, "Backup")?;
+                    Check(
+                        View.Targets
+                            .iter()
+                            .any(|T| T.Action == Action::Transfer(Transfer::Upload)),
+                        "Missing backup control",
+                    )?;
+                    Check(
+                        Data.Act(Action::Transfer(Transfer::Upload)).is_empty(),
+                        "Backup skipped confirmation",
+                    )?;
+                    Render(&Data, "BackupConfirm")?;
+                    Check(
+                        matches!(
+                            Data.Act(Action::Confirm).as_slice(),
+                            [Effect::Api(Request::Transfer(Transfer::Upload, _, Some(_)))]
+                        ),
+                        "Backup confirmation failed",
+                    )?;
+                    Count += 3;
                 }
                 if crate::DEVELOPMENT_API {
                     B.Health.State = crate::Service::KeyState::Rejected;

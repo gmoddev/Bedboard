@@ -7,3 +7,11 @@ publish.workspace = true
 
 [dependencies]
 serde_json.workspace = true
+serde = { workspace = true, optional = true }
+sha2 = { workspace = true, optional = true }
+hex = { workspace = true, optional = true }
+getrandom = { workspace = true, optional = true }
+zeroize = { workspace = true, optional = true }
+
+[features]
+sessions = ["dep:serde", "dep:sha2", "dep:hex", "dep:getrandom", "dep:zeroize"]

@@ -1,3 +1,5 @@
+#[cfg(feature = "hosted")]
+use crate::Service::{Archive, Transfer};
 use crate::{
     Config::{AutoTab, Choice, Config},
     Protocol::{Combat, Frame, Identity, Phase, Player},
@@ -28,6 +30,8 @@ pub enum Menu {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {
+    #[cfg(feature = "hosted")]
+    Transfer(Transfer),
     Home,
     Me,
     Team,
@@ -60,6 +64,8 @@ pub enum Action {
     ClearSearch,
     ClearBookmarks,
     Page(i32),
+    Pair,
+    SignOut,
     SaveKey,
     Forget,
     ClearCache,
@@ -69,6 +75,8 @@ pub enum Action {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Confirm {
+    #[cfg(feature = "hosted")]
+    Transfer(Transfer, [u8; 32]),
     Forget,
     Clear,
     Games,
@@ -133,6 +141,8 @@ pub struct Board {
     pub Notice: Option<String>,
     pub Confirmation: Option<Confirm>,
     pub SavingKey: bool,
+    #[cfg(feature = "hosted")]
+    pub Transferring: bool,
     pub SettingsError: bool,
     pub Shelf: Section,
     pub Saved: Saved,
@@ -165,6 +175,8 @@ impl Board {
             Notice: None,
             Confirmation: None,
             SavingKey: false,
+            #[cfg(feature = "hosted")]
+            Transferring: false,
             SettingsError: false,
             Shelf: Section::Games,
             Saved: Saved::default(),
@@ -603,7 +615,7 @@ impl Board {
             Action::Settings(Page) => {
                 self.Menu = Some(Page);
                 self.Scroll = 0;
-                if Page == Menu::Api && crate::DEVELOPMENT_API {
+                if Page == Menu::Api && crate::STATS {
                     Out.push(Effect::Api(Request::Health));
                 }
             }
@@ -845,6 +857,19 @@ impl Board {
                 self.Scroll = 0;
                 self.ClearBookmarks(&mut Out);
             }
+            #[cfg(feature = "hosted")]
+            Action::Transfer(Op) => {
+                if let Some(Owner) = self.TransferOwner(Op) {
+                    self.Confirmation = Some(Confirm::Transfer(Op, Owner));
+                }
+            }
+            Action::Pair if crate::HOSTED && self.Menu == Some(Menu::Api) => {
+                Out.push(Effect::Api(Request::Pair));
+            }
+            Action::SignOut if crate::HOSTED && self.Menu == Some(Menu::Api) => {
+                Out.push(Effect::Api(Request::SignOut));
+            }
+            Action::Pair | Action::SignOut => {}
             Action::SaveKey if crate::DEVELOPMENT_API && self.Menu == Some(Menu::Api) && !self.SavingKey => {
                 Out.push(Effect::ReadKey)
             }
@@ -855,6 +880,14 @@ impl Board {
             Action::Confirm => {
                 if let Some(Which) = self.Confirmation.take() {
                     match Which {
+                        #[cfg(feature = "hosted")]
+                        Confirm::Transfer(Op, Owner) => {
+                            if self.TransferOwner(Op) == Some(Owner) {
+                                self.Transferring = true;
+                                let Data = (Op == Transfer::Upload).then(|| Box::new(self.Saved.clone()));
+                                Out.push(Effect::Api(Request::Transfer(Op, Owner, Data)));
+                            }
+                        }
                         Confirm::Forget => {
                             self.SavingKey = true;
                             Out.push(Effect::Api(Request::Remove));
@@ -891,9 +924,52 @@ impl Board {
         Out
     }
 
+    #[cfg(feature = "hosted")]
+    pub fn TransferOwner(&self, Op: Transfer) -> Option<[u8; 32]> {
+        if self.Menu != Some(Menu::Api)
+            || self.Transferring
+            || self.Demo()
+            || !self.Health.Library
+            || !self.Health.Account.SignedIn()
+            || (self.SavedUnreadable && Op != Transfer::Delete)
+        {
+            return None;
+        }
+        self.Health.Owner
+    }
+
     pub fn Report(&mut self, R: ResponseUi) {
         match R {
+            #[cfg(feature = "hosted")]
+            ResponseUi::Archive(Owner, Reply) => {
+                self.Transferring = false;
+                if self.Health.Owner != Some(Owner) {
+                    return;
+                }
+                self.Notice = Some(match Reply {
+                    Archive::Deleted => "Online copy deleted.".into(),
+                    Archive::Uploaded => "Account copy saved for 30 days.".into(),
+                    Archive::Empty => "No account copy found.".into(),
+                    Archive::Data(Data) if !self.SavedUnreadable && !self.Demo() => {
+                        let (Players, Games) = self.Saved.Merge(*Data, self.Settings.GameCache);
+                        format!("Added {Players} saved players and {Games} games.")
+                    }
+                    _ => "Could not update the account copy.".into(),
+                });
+            }
             ResponseUi::Health(H) => {
+                #[cfg(feature = "hosted")]
+                if self.Health.Owner != H.Owner {
+                    self.Transferring = false;
+                    self.Confirmation = None;
+                }
+
+                if crate::HOSTED && H.Account != self.Health.Account {
+                    for T in self.Profiles().filter(|T| !T.Demo) {
+                        T.Data = Profile::Manual;
+                        T.Compare = false;
+                    }
+                }
                 self.Health = H;
             }
             ResponseUi::Profile(Who, Data) => {
@@ -947,11 +1023,12 @@ impl Board {
         }
     }
     pub fn NeedsKey(&self) -> bool {
-        crate::DEVELOPMENT_API
-            && matches!(
-                self.Health.State,
-                KeyState::Missing | KeyState::Rejected | KeyState::Unreadable
-            )
+        (crate::HOSTED && !self.Health.Account.SignedIn())
+            || crate::DEVELOPMENT_API
+                && matches!(
+                    self.Health.State,
+                    KeyState::Missing | KeyState::Rejected | KeyState::Unreadable
+                )
     }
 }
 

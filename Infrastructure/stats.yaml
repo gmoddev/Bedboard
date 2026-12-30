@@ -1,0 +1,11 @@
+# Explicit opt-in for a registered deployment. The key is mounted only into the gateway.
+services:
+  gateway:
+    environment:
+      BEDBOARD_BUDGET: ${BEDBOARD_BUDGET:?Supply the approved five-minute request budget}
+      BEDBOARD_HYPIXEL_KEY_FILE: /run/secrets/hypixel
+    secrets: [hypixel]
+
+secrets:
+  hypixel:
+    file: ${BEDBOARD_RUNTIME:-./.runtime}/HypixelKey

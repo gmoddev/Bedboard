@@ -1,5 +1,7 @@
 //! One machine-local TCP peer. A per-launch pairing value excludes unrelated local
 //! clients (including browser requests). No stats, keys or chat text go to the mod.
+#[cfg(feature = "hosted")]
+pub mod Pairing;
 use crate::Protocol::{Frame, Phase};
 use qck_native_app::{Storage, Work::JobToken};
 use std::{
@@ -53,6 +55,7 @@ fn Line(Input: &mut BufReader<TcpStream>, Max: u64) -> io::Result<Vec<u8>> {
 
 fn Session(
     Socket: TcpStream,
+    _Peer: &Peer,
     Pair: &str,
     Token: &JobToken,
     Publish: &mut impl FnMut(Frame) -> bool,
@@ -61,7 +64,9 @@ fn Session(
     Socket.set_write_timeout(Some(Duration::from_secs(1)))?;
     Socket.set_nodelay(true)?;
     let mut Input = BufReader::new(Socket);
-    if Line(&mut Input, 64)? != format!("Bedboard/1 {Pair}").as_bytes() {
+    let Header = Line(&mut Input, 64)?;
+    let Hosted = crate::HOSTED && Header == format!("Bedboard/2 {Pair}").as_bytes();
+    if !Hosted && Header != format!("Bedboard/1 {Pair}").as_bytes() {
         return Ok(());
     }
     Input.get_mut().write_all(b"1")?;
@@ -70,6 +75,13 @@ fn Session(
     let Result = (|| -> io::Result<()> {
         while Token.Current() {
             let Bytes = Line(&mut Input, 65535)?;
+            #[cfg(feature = "hosted")]
+            if Hosted && Bytes.first() == Some(&b'!') {
+                let Bytes = zeroize::Zeroizing::new(Bytes);
+                _Peer.Portal.Receive(&Bytes)?;
+                _Peer.Portal.Ack(Input.get_mut())?;
+                continue;
+            }
             if Bytes != b"." {
                 let Frame = Frame::Parse(&Bytes).ok_or(io::ErrorKind::InvalidData)?;
                 if !Token.Current() || !Publish(Frame) {
@@ -77,10 +89,19 @@ fn Session(
                 }
                 Paired = true;
             }
+            #[cfg(feature = "hosted")]
+            if Hosted {
+                _Peer.Portal.Ack(Input.get_mut())?;
+                continue;
+            }
             Input.get_mut().write_all(b"1")?;
         }
         Ok(())
     })();
+    #[cfg(feature = "hosted")]
+    if Hosted {
+        _Peer.Portal.Disconnect();
+    }
     if Paired && Token.Current() {
         Publish(Frame::State(Phase::Offline));
     }
@@ -88,10 +109,14 @@ fn Session(
 }
 
 #[derive(Default)]
-pub struct Peer(Mutex<Option<TcpStream>>);
+pub struct Peer {
+    Socket: Mutex<Option<TcpStream>>,
+    #[cfg(feature = "hosted")]
+    pub Portal: Pairing::Exchange,
+}
 impl Peer {
     pub fn Interrupt(&self) {
-        if let Some(S) = self.0.lock().unwrap_or_else(|E| E.into_inner()).take() {
+        if let Some(S) = self.Socket.lock().unwrap_or_else(|E| E.into_inner()).take() {
             let _ = S.shutdown(std::net::Shutdown::Both);
         }
     }
@@ -129,9 +154,9 @@ pub fn Listen(
             Ok((Stream, Addr)) if Addr.ip().is_loopback() => {
                 // Winsock can inherit the non-blocking flag from a listening socket.
                 if Stream.set_nonblocking(false).is_ok() {
-                    *Current.0.lock().map_err(|_| ())? = Some(Stream.try_clone().map_err(|_| ())?);
+                    *Current.Socket.lock().map_err(|_| ())? = Some(Stream.try_clone().map_err(|_| ())?);
                     if Token.Current() {
-                        let _ = Session(Stream, &Pair, Token, &mut Publish);
+                        let _ = Session(Stream, Current, &Pair, Token, &mut Publish);
                     }
                     Current.Interrupt();
                 }

@@ -1,5 +1,9 @@
-//! Profile identity, validation and Bed Wars statistics shared by both Rust clients.
+//! Profile identity, validation and Bed Wars statistics shared by the dashboard and service.
 #![allow(non_snake_case)]
+#[cfg(feature = "sessions")]
+pub mod Library;
+#[cfg(feature = "sessions")]
+pub mod Sessions;
 pub mod Stats;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]

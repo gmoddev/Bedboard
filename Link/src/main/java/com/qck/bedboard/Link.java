@@ -26,10 +26,21 @@ final class Link implements Runnable {
     private final Launch Dashboard;
     private final Gson Json = new Gson();
     private volatile boolean Paired;
+    private final Portal Service;
+
+    interface Portal {
+        void Tick(boolean Connected);
+        void Offer(String Binding);
+        String Poll();
+        void Clear();
+    }
 
     Link(Path Data) { this(Data, null); }
 
-    Link(Path Data, Path Jar) {
+    Link(Path Data, Path Jar) { this(Data, Jar, null); }
+
+    Link(Path Data, Path Jar, Portal Service) {
+        this.Service = Service;
         Directory = Data;
         Dashboard = new Launch(Data, Jar);
     }
@@ -37,6 +48,7 @@ final class Link implements Runnable {
     boolean Observe(String Host, Object Play) {
         boolean OnHypixel = Play != null && Round.IsHypixel(Host);
         Dashboard.Observe(OnHypixel ? Play : null, Paired);
+        if (Service != null) Service.Tick(Paired && OnHypixel);
         return OnHypixel;
     }
 
@@ -44,7 +56,15 @@ final class Link implements Runnable {
 
     static Link Local(Path Jar) {
         String Base = System.getenv("LOCALAPPDATA");
-        return Base == null || Base.isEmpty() ? null : new Link(Paths.get(Base, "qck", "Bedboard", "Data"), Jar);
+        if (Base == null || Base.isEmpty()) return null;
+        Portal Portal;
+        try {
+            Portal = DashboardBuild.Portal();
+        } catch (RuntimeException | LinkageError Unavailable) {
+            // Custom clients can omit a Forge feature. Preserve the local transport.
+            Portal = null;
+        }
+        return new Link(Paths.get(Base, "qck", "Bedboard", "Data"), Jar, Portal);
     }
 
     Thread Start() {
@@ -67,13 +87,29 @@ final class Link implements Runnable {
         return Current;
     }
 
-    private static void Send(OutputStream Out, BufferedInputStream In, String Line) throws IOException {
+    private void Send(OutputStream Out, BufferedInputStream In, String Line) throws IOException {
         byte[] Bytes = Line.getBytes(StandardCharsets.UTF_8);
         if (Bytes.length > 65535) throw new IOException("Oversized frame");
         Out.write(Bytes);
         Out.write('\n');
         Out.flush();
-        if (In.read() != '1') throw new IOException("Peer unavailable");
+        int Ack = In.read();
+        if (Ack == '1') return;
+        if (Service != null && Ack == 'X') {
+            Service.Clear();
+            return;
+        }
+        if (Service != null && Ack == 'P') {
+            StringBuilder Binding = new StringBuilder(64);
+            for (int I = 0; I < 64; I++) {
+                int C = In.read();
+                if (!(C >= '0' && C <= '9' || C >= 'a' && C <= 'f')) throw new IOException("Invalid offer");
+                Binding.append((char) C);
+            }
+            Service.Offer(Binding.toString());
+            return;
+        }
+        throw new IOException("Peer unavailable");
     }
 
     private void Connect() throws IOException, InterruptedException {
@@ -96,16 +132,19 @@ final class Link implements Runnable {
             Client.setTcpNoDelay(true);
             OutputStream Out = Client.getOutputStream();
             BufferedInputStream In = new BufferedInputStream(Client.getInputStream());
-            Send(Out, In, "Bedboard/1 " + Pair[1]);
+            Send(Out, In, (Service == null ? "Bedboard/1 " : "Bedboard/2 ") + Pair[1]);
             Send(Out, In, Json.toJson(Fresh()));
             Paired = true;
             Dashboard.Paired();
             while (!Thread.currentThread().isInterrupted()) {
-                Round.Frame Next = Mail.poll(2, TimeUnit.SECONDS);
+                String Control = Service == null ? null : Service.Poll();
+                if (Control != null) Send(Out, In, Control);
+                Round.Frame Next = Mail.poll(Service == null ? 2000 : 650, TimeUnit.MILLISECONDS);
                 Send(Out, In, Next == null ? "." : Json.toJson(Next));
             }
         } finally {
             Paired = false;
+            if (Service != null) Service.Clear();
         }
     }
 

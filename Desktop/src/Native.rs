@@ -347,7 +347,7 @@ impl Context {
         }
         if Page != Old {
             unsafe {
-                if crate::DEVELOPMENT_API && Page == Some(Menu::Api) {
+                if crate::STATS && Page == Some(Menu::Api) {
                     SetTimer(self.Window.get(), CLOCK, 1500, None);
                 } else {
                     KillTimer(self.Window.get(), CLOCK);
@@ -376,7 +376,7 @@ impl Context {
     }
 
     fn Api(&self, Request: Request) {
-        if !crate::DEVELOPMENT_API {
+        if !crate::STATS {
             return;
         }
         let Failed = self.Workers.borrow().as_ref().and_then(|W| W.Api(Request).err());
@@ -385,6 +385,8 @@ impl Context {
             match Rejected {
                 Request::Lookup(Who) => B.Report(ResponseUi::Profile(Who, Profile::Offline)),
                 Request::Set(_) | Request::Remove => B.SavingKey = false,
+                #[cfg(feature = "hosted")]
+                Request::Transfer(..) => B.Transferring = false,
                 _ => {}
             }
             B.Notice = Some("The service is busy. Try again shortly.".into());
@@ -458,6 +460,13 @@ impl Context {
                 }
                 Some(Notice::Api(R)) => {
                     let Toast = matches!(R, ResponseUi::CacheError | ResponseUi::Key(_) | ResponseUi::Cleared(_));
+                    #[cfg(feature = "hosted")]
+                    let Toast = Toast || matches!(R, ResponseUi::Archive(..));
+                    #[cfg(feature = "hosted")]
+                    let Persist = matches!(&R,ResponseUi::Archive(Owner,crate::Service::Archive::Data(_)) if {
+                        let B=self.State.borrow();
+                        B.Health.Owner==Some(*Owner)&&!B.Demo()&&!B.SavedUnreadable
+                    });
                     if let ResponseUi::Health(H) = &R {
                         let B = self.State.borrow();
                         if *H == B.Health && H.Until == 0 {
@@ -465,6 +474,11 @@ impl Context {
                         }
                     }
                     self.State.borrow_mut().Report(R);
+                    #[cfg(feature = "hosted")]
+                    if Persist {
+                        let Copy = self.State.borrow().Saved.clone();
+                        self.Effects(vec![Effect::Store(Copy)]);
+                    }
                     if Toast {
                         unsafe {
                             SetTimer(self.Window.get(), CLEAR_NOTE, 3200, None);
@@ -1038,14 +1052,25 @@ unsafe fn Dispatch(W: HWND, M: u32, A: usize, B: isize) -> isize {
                         C.Expiry.set(None);
                         C.Queue();
                     }
-                    CLOCK => {
-                        if IsIconic(W) == 0 {
-                            let Health = C.State.borrow().Health;
-                            if Health.Until > 0 || Health.Month > 0 || Health.Used > 0 || Health.Cached > 0 {
-                                C.Api(Request::Health);
+                    CLOCK if IsIconic(W) == 0 => {
+                        let Health = C.State.borrow().Health;
+                        if crate::HOSTED {
+                            if Health.Expires > 0 {
+                                C.Queue();
                             }
-                            SetTimer(W, CLOCK, if Health.Until > 0 { 1000 } else { 15000 }, None);
+                        } else if Health.Until > 0 || Health.Month > 0 || Health.Used > 0 || Health.Cached > 0 {
+                            C.Api(Request::Health);
                         }
+                        SetTimer(
+                            W,
+                            CLOCK,
+                            if Health.Until > 0 || Health.Account == crate::Service::Account::Waiting {
+                                1000
+                            } else {
+                                15000
+                            },
+                            None,
+                        );
                     }
                     _ => {}
                 }

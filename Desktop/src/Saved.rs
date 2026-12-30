@@ -12,6 +12,9 @@ use windows_sys::Win32::{
     System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime},
 };
 
+#[cfg(feature = "hosted")]
+mod AccountCopy;
+
 const SIZE: usize = 512 * 1024;
 pub const BOOKMARK_LIMIT: usize = 256;
 const MAX_GAMES: usize = 50;

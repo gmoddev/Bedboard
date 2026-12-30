@@ -3,7 +3,7 @@ use crate::{
     Config::Config,
     Protocol::{Frame, Phase},
     Saved::Saved,
-    Service::{Request, ResponseUi, Service},
+    Service::{Request, ResponseUi},
 };
 use qck_native_app::{
     Windows::Wide,
@@ -78,21 +78,31 @@ impl Workers {
             Cancel: Cancel.Token(),
         };
         let Api = Box.clone();
-        let Dir = Root.clone();
+        let Connection = Arc::new(Bridge::Peer::default());
         let (Server, Queue) = sync_channel(32);
-        // The public build has no stats worker, so it never opens an existing
-        // developer key, usage file or cached API response.
-        let Stats = if crate::DEVELOPMENT_API {
+        // Hosted builds use a memory-only session and never open development files.
+        let Stats = if crate::STATS {
+            #[cfg(not(feature = "hosted"))]
+            let Dir = Root.clone();
+            #[cfg(feature = "hosted")]
+            let Peer = Connection.clone();
             Some(
                 thread::Builder::new()
                     .name("Bedboard-Stats".into())
                     .spawn(move || {
-                        let mut Service = Service::Load(Dir);
-                        Api.Send(Notice::Api(ResponseUi::Health(Service.Health(crate::Service::Now()))));
-                        while let Ok(Message) = Queue.recv() {
-                            Service.Process(Message, &Api.Cancel, |Answer| {
-                                Api.Send(Notice::Api(Answer));
-                            });
+                        #[cfg(feature = "hosted")]
+                        crate::Service::Hosted::Run(Queue, &Api.Cancel, &Peer, |Answer| {
+                            Api.Send(Notice::Api(Answer));
+                        });
+                        #[cfg(not(feature = "hosted"))]
+                        {
+                            let mut Service = crate::Service::Service::Load(Dir);
+                            Api.Send(Notice::Api(ResponseUi::Health(Service.Health(crate::Service::Now()))));
+                            while let Ok(Message) = Queue.recv() {
+                                Service.Process(Message, &Api.Cancel, |Answer| {
+                                    Api.Send(Notice::Api(Answer));
+                                });
+                            }
                         }
                     })
                     .map_err(|_| "Could not start the stats worker.")?,
@@ -116,7 +126,6 @@ impl Workers {
             .map_err(|_| "Could not start the clipboard worker.")?;
         let Dir = Root.clone();
         let Link = Box.clone();
-        let Connection = Arc::new(Bridge::Peer::default());
         let Active = Connection.clone();
         let Listener = thread::Builder::new()
             .name("Bedboard-Link".into())
@@ -195,6 +204,48 @@ impl Workers {
     }
 }
 
+fn Copy(Window: HWND, Text: &str, Cancel: &JobToken) -> bool {
+    if Text.is_empty() || Text.len() > 8192 || Text.contains('\0') {
+        return false;
+    }
+    let Data = Wide(Text);
+    for I in 0..9 {
+        if !Cancel.Current() {
+            return false;
+        }
+        if I > 0 && !Cancel.Wait(Duration::from_millis(25)) {
+            return false;
+        }
+        unsafe {
+            if OpenClipboard(Window) == 0 {
+                continue;
+            }
+            let Memory = GlobalAlloc(GMEM_MOVEABLE, Data.len() * 2);
+            if Memory.is_null() {
+                CloseClipboard();
+                return false;
+            }
+            let Target = GlobalLock(Memory);
+            if Target.is_null() {
+                GlobalFree(Memory);
+                CloseClipboard();
+                return false;
+            }
+            std::ptr::copy_nonoverlapping(Data.as_ptr(), Target.cast::<u16>(), Data.len());
+            GlobalUnlock(Memory);
+            let Succeeded = Cancel.Current()
+                && EmptyClipboard() != 0
+                && !SetClipboardData(CF_UNICODETEXT as u32, Memory).is_null();
+            if !Succeeded {
+                GlobalFree(Memory);
+            }
+            CloseClipboard();
+            return Succeeded;
+        }
+    }
+    false
+}
+
 #[cfg(test)]
 mod Tests {
     use super::*;
@@ -224,7 +275,7 @@ mod Tests {
         }
         fs::remove_dir(Dir).unwrap();
     }
-    #[cfg(not(feature = "development-api"))]
+    #[cfg(not(any(feature = "development-api", feature = "hosted")))]
     #[test]
     fn PublicBuildDoesNotStartAStatsWorkerOrChangeDeveloperFiles() {
         let Dir = std::env::temp_dir().join(format!("Bedboard-Local-{}", std::process::id()));
@@ -272,46 +323,4 @@ mod Tests {
         }
         fs::remove_dir(Dir).unwrap();
     }
-}
-
-fn Copy(Window: HWND, Text: &str, Cancel: &JobToken) -> bool {
-    if Text.is_empty() || Text.len() > 8192 || Text.contains('\0') {
-        return false;
-    }
-    let Data = Wide(Text);
-    for I in 0..9 {
-        if !Cancel.Current() {
-            return false;
-        }
-        if I > 0 && !Cancel.Wait(Duration::from_millis(25)) {
-            return false;
-        }
-        unsafe {
-            if OpenClipboard(Window) == 0 {
-                continue;
-            }
-            let Memory = GlobalAlloc(GMEM_MOVEABLE, Data.len() * 2);
-            if Memory.is_null() {
-                CloseClipboard();
-                return false;
-            }
-            let Target = GlobalLock(Memory);
-            if Target.is_null() {
-                GlobalFree(Memory);
-                CloseClipboard();
-                return false;
-            }
-            std::ptr::copy_nonoverlapping(Data.as_ptr(), Target.cast::<u16>(), Data.len());
-            GlobalUnlock(Memory);
-            let Succeeded = Cancel.Current()
-                && EmptyClipboard() != 0
-                && !SetClipboardData(CF_UNICODETEXT as u32, Memory).is_null();
-            if !Succeeded {
-                GlobalFree(Memory);
-            }
-            CloseClipboard();
-            return Succeeded;
-        }
-    }
-    false
 }

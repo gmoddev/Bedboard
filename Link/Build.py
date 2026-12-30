@@ -4,6 +4,7 @@ import hashlib
 import json
 import lzma
 import os
+import re
 import shutil
 from pathlib import Path
 import subprocess
@@ -102,9 +103,19 @@ def Runtime(Cache, Work):
 
 def Compile(Work, Kind, Classpath, Dashboard=None):
     Sources = sorted((Root / "src" / Kind / "java").rglob("*.java"))
+    Host = os.environ.get("BEDBOARD_SERVICE_HOST", "")
+    Factory = "null"
+    if Host:
+        if not re.fullmatch(r"[a-z0-9.-]{3,253}", Host):
+            raise ValueError("Invalid service host")
+        Source = "hosted" if Kind == "main" else "hostedTest"
+        Sources.extend(sorted((Root / "src" / Source / "java").rglob("*.java")))
+        Factory = "new Hosted()"
     if Kind == "main":
         Metadata = Work/"DashboardBuild.java"
         Metadata.write_text("package com.qck.bedboard; final class DashboardBuild {"
+                            f'static final String Host="{Host}";'
+                            f'static Link.Portal Portal(){{return {Factory};}}'
                             f'static final String Sha256="{Digest(Dashboard)}";'
                             f'static final long Size={Dashboard.stat().st_size}L;' + "}", encoding="ascii")
         Sources.append(Metadata)
@@ -262,11 +273,15 @@ def Main():
         Run(Work, ["java", "-XX:ActiveProcessorCount=1", "-Djava.awt.headless=true", "-Xmx256m", "-ea",
                    "-Dlog4j2.provider=org.apache.logging.log4j.simple.internal.SimpleProvider",
                    "-cp", str(Tests) + os.pathsep + TestPath, "com.qck.bedboard.ForgeTestLoader"])
+        Hosted = bool(os.environ.get("BEDBOARD_SERVICE_HOST"))
+        if Hosted:
+            Run(Work, ["java", "-XX:ActiveProcessorCount=1", "-Djava.awt.headless=true", "-Xmx96m",
+                       "-cp", str(Tests) + os.pathsep + TestPath, "com.qck.bedboard.HostedTest"])
         if Args.test_launch:
             VerifyAutoLaunch(Work, Tests, Jar, Cache)
         (Output / "ExampleFrame.json").write_bytes((Work / "ExampleFrame.json").read_bytes())
         with zipfile.ZipFile(Build / "TestProbe.jar", "w") as ProbeJar:
-            for Name in ["BridgeProbe", "StartProbe"]:
+            for Name in ["BridgeProbe", "StartProbe"] + (["PairProbe", "ServiceProbe"] if Hosted else []):
                 Probe = f"com/qck/bedboard/{Name}.class"
                 ProbeJar.writestr(Probe, (Tests / Probe).read_bytes())
         (Output / Jar.name).write_bytes(Jar.read_bytes())
